@@ -64,7 +64,7 @@ jobs:
           fi
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           name: Release ${{ steps.extract-notes.outputs.version }}
           body_path: release-notes.md
