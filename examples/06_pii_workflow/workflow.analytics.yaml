@@ -1,0 +1,166 @@
+# Analytics Workflow with Full Anonymization
+
+workflow:
+  name: "Analytics Data Anonymization Pipeline"
+  description: "Full anonymization for data science and analytics"
+  regulation: "Internal Privacy Policy"
+  complianceLevel: "maximum_anonymization"
+
+# PII Detection (same patterns)
+piiPatterns:
+  email:
+    pattern: "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}"
+    sensitivity: "confidential"
+  phone:
+    pattern: "\\d{3}[-.]?\\d{3}[-.]?\\d{4}"
+    sensitivity: "confidential"
+  ssn:
+    pattern: "\\d{3}-\\d{2}-\\d{4}"
+    sensitivity: "restricted"
+  name:
+    fields: ["first_name", "last_name", "full_name"]
+    sensitivity: "confidential"
+  address:
+    pattern: "\\d+\\s+[A-Za-z\\s]+,\\s*[A-Za-z\\s]+,\\s*[A-Z]{2}\\s*\\d{5}"
+    sensitivity: "confidential"
+
+# Anonymization strategies
+anonymizationStrategies:
+  email:
+    strategy: "hash"
+    algorithm: "SHA256"
+    salt: "{{secret_salt}}"
+  
+  phone:
+    strategy: "hash"
+    algorithm: "SHA256"
+    salt: "{{secret_salt}}"
+  
+  name:
+    strategy: "remove"
+    replacement: null
+  
+  ssn:
+    strategy: "remove"
+    replacement: null
+  
+  address:
+    strategy: "generalize"
+    level: "city"  # Keep only city, remove street/apt
+  
+  date_of_birth:
+    strategy: "generalize"
+    level: "age_range"  # 25-34, 35-44, etc.
+  
+  ip_address:
+    strategy: "truncate"
+    keep_octets: 2  # 192.168.*.* 
+  
+  customer_id:
+    strategy: "pseudonymize"
+    algorithm: "UUID_v5"
+
+# Aggregation rules
+aggregationRules:
+  minimumGroupSize: 5  # k-anonymity: at least 5 people in each group
+  suppressSmallGroups: true
+  aggregationFields: ["city", "age_range", "product_category"]
+  metrics: ["count", "sum", "avg", "median"]
+
+# Workflow stages
+stages:
+  - name: "ingest_data"
+    description: "Load raw customer and transaction data"
+    operation: "ingest"
+    config:
+      sources: ["customers", "orders", "events"]
+      batchSize: 1000
+    depends_on: []
+
+  - name: "detect_pii"
+    description: "Detect all PII fields"
+    operation: "detect_pii"
+    config:
+      patterns: "piiPatterns"
+      includeFieldNames: true
+    depends_on: ["ingest_data"]
+
+  - name: "remove_direct_identifiers"
+    description: "Remove direct identifiers (names, IDs, etc.)"
+    operation: "remove_fields"
+    config:
+      fields: ["name", "first_name", "last_name", "ssn", "email_raw", "phone_raw"]
+    depends_on: ["detect_pii"]
+
+  - name: "hash_quasi_identifiers"
+    description: "Hash quasi-identifiers for linkage"
+    operation: "hash"
+    config:
+      fields: ["email", "phone"]
+      algorithm: "SHA256"
+      salt: "{{secret_salt}}"
+    depends_on: ["remove_direct_identifiers"]
+
+  - name: "generalize_attributes"
+    description: "Generalize specific attributes"
+    operation: "generalize"
+    config:
+      strategies: "anonymizationStrategies"
+    depends_on: ["hash_quasi_identifiers"]
+
+  - name: "apply_k_anonymity"
+    description: "Apply k-anonymity (minimum group size)"
+    operation: "k_anonymity"
+    config:
+      k: 5
+      quasiIdentifiers: ["city", "age_range", "gender"]
+      suppressSmallGroups: true
+    depends_on: ["generalize_attributes"]
+
+  - name: "aggregate_metrics"
+    description: "Create aggregated metrics"
+    operation: "aggregate"
+    config:
+      groupBy: ["city", "age_range", "product_category"]
+      metrics: ["count", "total_revenue", "avg_order_value"]
+    depends_on: ["apply_k_anonymity"]
+
+  - name: "validate_anonymization"
+    description: "Validate no PII remains"
+    operation: "validate"
+    config:
+      checkPatterns: "piiPatterns"
+      assertNoPII: true
+    depends_on: ["aggregate_metrics"]
+
+  - name: "export_to_warehouse"
+    description: "Export anonymized data"
+    operation: "export"
+    config:
+      destination: "analytics_warehouse"
+      table: "anonymized_customer_analytics"
+      format: "parquet"
+    depends_on: ["validate_anonymization"]
+
+# Test data
+testData:
+  rawData:
+    recordCount: 1000
+    processingTime: "5.0s"
+    piiFieldsDetected: 8
+  
+  afterAnonymization:
+    recordCount: 1000
+    piiFieldsRemaining: 0
+    directIdentifiersRemoved: 6
+    quasiIdentifiersHashed: 2
+    attributesGeneralized: 4
+    groupsWithKAnonymity: 45
+    suppressedRecords: 12  # Groups smaller than k=5
+
+  aggregatedMetrics:
+    groups: 45
+    avgGroupSize: 22
+    minGroupSize: 5  # k-anonymity satisfied
+    maxGroupSize: 87
+    totalRecords: 988  # 1000 - 12 suppressed

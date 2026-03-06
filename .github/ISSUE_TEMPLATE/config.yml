@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Discussions
+    url: https://github.com/abhipray-cpu/morpheus/discussions
+    about: Ask questions and discuss ideas with the community
+  - name: 💡 Stack Overflow
+    url: https://stackoverflow.com/questions/tagged/morpheus-go
+    about: Ask questions on Stack Overflow with the tag 'morpheus-go'
+  - name: 📖 Documentation
+    url: https://github.com/abhipray-cpu/morpheus/tree/main/docs
+    about: Read our comprehensive documentation
+  - name: 🔒 Security Issue
+    url: https://github.com/abhipray-cpu/morpheus/security/policy
+    about: Report a security vulnerability privately

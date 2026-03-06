@@ -1,0 +1,88 @@
+rules:
+  - name: "Mask PII for Regular Customers"
+    description: "Mask email and phone for privacy compliance"
+    condition:
+      field: "customer_type"
+      operator: "in_list"
+      value: ["regular", "new"]
+    transformations:
+      - type: "mask_email"
+      - type: "mask_phone"
+      - type: "add_field"
+        config:
+          field: "pii_masked"
+          value: true
+
+  - name: "VIP Customer Loyalty Program"
+    description: "VIP customers get 20% loyalty discount"
+    condition:
+      field: "customer_type"
+      operator: "equals"
+      value: "VIP"
+    transformations:
+      - type: "add_field"
+        config:
+          field: "loyalty_discount_percent"
+          value: 20
+      - type: "add_field"
+        config:
+          field: "personal_account_manager"
+          value: true
+      - type: "add_field"
+        config:
+          field: "priority_support"
+          value: "24/7"
+
+  - name: "Email Marketing Opt-in"
+    description: "Add customers with valid email to mailing list"
+    condition:
+      field: "email"
+      operator: "contains"
+      value: "@"
+    transformations:
+      - type: "add_field"
+        config:
+          field: "mailing_list"
+          value: true
+      - type: "normalize_email"
+
+  - name: "High-Value Customer Identification"
+    description: "Flag customers with lifetime value > $1000"
+    condition:
+      field: "lifetime_value"
+      operator: "greater_than"
+      value: 1000
+    transformations:
+      - type: "add_field"
+        config:
+          field: "high_value_customer"
+          value: true
+      - type: "add_field"
+        config:
+          field: "retention_priority"
+          value: "HIGH"
+
+testCustomers:
+  - customer_id: "CUST-001"
+    name: "Alice Johnson"
+    email: "alice.johnson@example.com"
+    phone: "555-123-4567"
+    customer_type: "VIP"
+    lifetime_value: 5000
+    join_date: "2023-01-15"
+
+  - customer_id: "CUST-002"
+    name: "Bob Smith"
+    email: "bob.smith@gmail.com"
+    phone: "555-987-6543"
+    customer_type: "regular"
+    lifetime_value: 500
+    join_date: "2024-06-20"
+
+  - customer_id: "CUST-003"
+    name: "Carol White"
+    email: "carol@test.com"
+    phone: "555-111-2222"
+    customer_type: "new"
+    lifetime_value: 0
+    join_date: "2026-01-25"

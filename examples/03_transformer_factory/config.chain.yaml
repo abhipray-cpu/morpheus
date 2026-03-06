@@ -1,0 +1,28 @@
+transformers:
+  - type: "trim"
+    description: "Remove leading/trailing whitespace"
+  
+  - type: "lowercase"
+    description: "Convert to lowercase"
+  
+  - type: "replace"
+    description: "Replace spaces with underscores"
+    config:
+      field: "text"
+      old: " "
+      new: "_"
+
+testData:
+  - input:
+      text: "  Hello World  "
+      name: "  John Doe  "
+    expected:
+      text: "hello_world"
+      name: "john doe"
+  
+  - input:
+      text: "My Blog Post"
+      category: "Technology"
+    expected:
+      text: "my_blog_post"
+      category: "technology"

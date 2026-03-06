@@ -1,0 +1,401 @@
+application:
+  name: "E-Commerce Production System"
+  version: "1.0.0"
+  environment: "production"
+
+# Circuit Breaker Configuration
+circuitBreaker:
+  enabled: true
+  maxFailures: 5
+  timeout: 30s
+  resetTimeout: 60s
+  halfOpenRequests: 3
+
+# Retry Configuration
+retry:
+  enabled: true
+  maxAttempts: 3
+  initialDelay: 100ms
+  maxDelay: 5s
+  multiplier: 2.0
+  retryableErrors:
+    - "connection_timeout"
+    - "service_unavailable"
+    - "rate_limit_exceeded"
+    - "temporary_failure"
+
+# Redis Cache Configuration
+cache:
+  type: "redis"
+  redis:
+    host: "localhost"
+    port: 6379
+    db: 0
+    password: ""
+    maxRetries: 3
+    poolSize: 10
+    minIdleConns: 5
+    dialTimeout: 5s
+    readTimeout: 3s
+    writeTimeout: 3s
+    poolTimeout: 4s
+    idleTimeout: 300s
+
+# Cache Strategy by Resource
+cacheStrategy:
+  products:
+    enabled: true
+    ttl: 3600              # 1 hour
+    pattern: "cache-aside"
+    keyPrefix: "product:"
+  prices:
+    enabled: true
+    ttl: 300               # 5 minutes
+    pattern: "write-through"
+    keyPrefix: "price:"
+  inventory:
+    enabled: true
+    ttl: 60                # 1 minute
+    pattern: "refresh-ahead"
+    keyPrefix: "inventory:"
+  customers:
+    enabled: true
+    ttl: 1800              # 30 minutes
+    pattern: "cache-aside"
+    keyPrefix: "customer:"
+
+# PostgreSQL Configuration
+database:
+  type: "postgres"
+  host: "localhost"
+  port: 5432
+  database: "ecommerce"
+  user: "postgres"
+  password: "postgres"
+  sslMode: "disable"
+  maxOpenConns: 25
+  maxIdleConns: 10
+  connMaxLifetime: 3600s
+  connMaxIdleTime: 300s
+
+# RabbitMQ Configuration
+queue:
+  type: "rabbitmq"
+  rabbitmq:
+    host: "localhost"
+    port: 5672
+    user: "guest"
+    password: "guest"
+    vhost: "/"
+    exchange: "ecommerce"
+    exchangeType: "topic"
+    durable: true
+    autoDelete: false
+
+# Queue Definitions
+queues:
+  - name: "order.created"
+    routingKey: "order.created"
+    durable: true
+    autoAck: false
+    prefetchCount: 10
+    priority: 10
+  - name: "order.payment"
+    routingKey: "order.payment"
+    durable: true
+    autoAck: false
+    prefetchCount: 5
+    priority: 20
+  - name: "order.fulfillment"
+    routingKey: "order.fulfillment"
+    durable: true
+    autoAck: false
+    prefetchCount: 3
+    priority: 15
+  - name: "order.notification"
+    routingKey: "order.notification"
+    durable: true
+    autoAck: false
+    prefetchCount: 20
+    priority: 5
+
+# External Services Configuration
+services:
+  inventory:
+    name: "Inventory Service"
+    baseURL: "http://localhost:8081"
+    timeout: 5s
+    circuitBreaker: true
+    retry: true
+  payment:
+    name: "Payment Gateway"
+    baseURL: "http://localhost:8082"
+    timeout: 30s
+    circuitBreaker: true
+    retry: true
+  shipping:
+    name: "Shipping API"
+    baseURL: "http://localhost:8083"
+    timeout: 10s
+    circuitBreaker: true
+    retry: true
+  notification:
+    name: "Notification Service"
+    baseURL: "http://localhost:8084"
+    timeout: 3s
+    circuitBreaker: false
+    retry: true
+
+# Pricing Rules
+rules:
+  - name: "vip_discount"
+    description: "15% discount for VIP customers on orders over $1000"
+    condition: "customer.tier == 'VIP' && order.subtotal > 1000"
+    priority: 10
+    actions:
+      - type: "apply_discount"
+        params:
+          percent: 15
+          reason: "VIP customer discount"
+  
+  - name: "premium_discount"
+    description: "10% discount for premium customers on orders over $500"
+    condition: "customer.tier == 'PREMIUM' && order.subtotal > 500"
+    priority: 9
+    actions:
+      - type: "apply_discount"
+        params:
+          percent: 10
+          reason: "Premium customer discount"
+  
+  - name: "bulk_discount"
+    description: "10% discount for orders with 10+ items"
+    condition: "order.totalQuantity >= 10"
+    priority: 8
+    actions:
+      - type: "apply_discount"
+        params:
+          percent: 10
+          reason: "Bulk order discount"
+  
+  - name: "free_shipping_high_value"
+    description: "Free shipping for orders over $500"
+    condition: "order.subtotal > 500"
+    priority: 7
+    actions:
+      - type: "set_shipping_cost"
+        params:
+          value: 0
+          reason: "Free shipping promotion"
+  
+  - name: "free_shipping_vip"
+    description: "Free shipping for all VIP customers"
+    condition: "customer.tier == 'VIP'"
+    priority: 6
+    actions:
+      - type: "set_shipping_cost"
+        params:
+          value: 0
+          reason: "VIP free shipping"
+  
+  - name: "standard_shipping"
+    description: "Standard shipping cost"
+    condition: "true"
+    priority: 1
+    actions:
+      - type: "set_shipping_cost"
+        params:
+          value: 15.00
+          reason: "Standard shipping"
+  
+  - name: "sales_tax"
+    description: "8% sales tax"
+    condition: "true"
+    priority: 1
+    actions:
+      - type: "calculate_tax"
+        params:
+          rate: 0.08
+
+# Order Fulfillment Workflow (DAG)
+workflow:
+  name: "Order Fulfillment"
+  description: "Complete order processing workflow"
+  stages:
+    - name: "validate_order"
+      description: "Validate order data and business rules"
+      operation: "validate"
+      timeout: 2s
+      depends_on: []
+    
+    - name: "check_inventory"
+      description: "Check product availability"
+      operation: "inventory_check"
+      timeout: 5s
+      depends_on: ["validate_order"]
+      circuitBreaker: true
+      retry: true
+    
+    - name: "calculate_pricing"
+      description: "Apply pricing rules and calculate totals"
+      operation: "pricing"
+      timeout: 2s
+      depends_on: ["check_inventory"]
+    
+    - name: "process_payment"
+      description: "Process customer payment"
+      operation: "payment"
+      timeout: 30s
+      depends_on: ["calculate_pricing"]
+      circuitBreaker: true
+      retry: true
+      retryConfig:
+        maxAttempts: 5
+        initialDelay: 500ms
+    
+    - name: "reserve_inventory"
+      description: "Reserve products from inventory"
+      operation: "reserve"
+      timeout: 5s
+      depends_on: ["process_payment"]
+      circuitBreaker: true
+    
+    - name: "create_shipment"
+      description: "Create shipment and generate tracking"
+      operation: "ship"
+      timeout: 10s
+      depends_on: ["reserve_inventory"]
+      circuitBreaker: true
+      retry: true
+    
+    - name: "update_order_status"
+      description: "Update order status to completed"
+      operation: "update_status"
+      timeout: 2s
+      depends_on: ["create_shipment"]
+    
+    - name: "send_confirmation"
+      description: "Send order confirmation email"
+      operation: "notify"
+      timeout: 5s
+      depends_on: ["update_order_status"]
+      retry: true
+      retryConfig:
+        maxAttempts: 3
+    
+    - name: "log_analytics"
+      description: "Log order data for analytics"
+      operation: "analytics"
+      timeout: 2s
+      depends_on: ["send_confirmation"]
+
+# PII Protection Configuration
+pii:
+  enabled: true
+  detectPatterns:
+    - name: "email"
+      pattern: '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
+      sensitivity: "confidential"
+    - name: "phone"
+      pattern: '\d{3}[-.]?\d{3}[-.]?\d{4}'
+      sensitivity: "confidential"
+    - name: "credit_card"
+      pattern: '\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}'
+      sensitivity: "restricted"
+    - name: "ssn"
+      pattern: '\d{3}-\d{2}-\d{4}'
+      sensitivity: "restricted"
+    - name: "address"
+      pattern: '\d+\s+[\w\s]+,\s*[\w\s]+,\s*[A-Z]{2}\s+\d{5}'
+      sensitivity: "confidential"
+  
+  roles:
+    admin:
+      canSee: ["email", "phone", "credit_card", "ssn", "address"]
+      masking:
+        email: "none"
+        phone: "partial"
+        credit_card: "tokenized"
+        ssn: "full"
+        address: "none"
+    
+    customer_service:
+      canSee: ["email", "phone", "address"]
+      masking:
+        email: "partial"
+        phone: "last4"
+        credit_card: "last4"
+        ssn: "full"
+        address: "partial"
+    
+    analyst:
+      canSee: ["demographics", "order_history"]
+      masking:
+        email: "hashed"
+        phone: "hashed"
+        credit_card: "removed"
+        ssn: "removed"
+        address: "city_only"
+    
+    marketing:
+      canSee: ["email", "name"]
+      masking:
+        email: "partial"
+        phone: "full"
+        credit_card: "removed"
+        ssn: "removed"
+        address: "city_only"
+
+# Observability Configuration
+observability:
+  metrics:
+    enabled: true
+    port: 9091
+    path: "/metrics"
+    
+  logging:
+    level: "info"
+    format: "json"
+    outputs:
+      - "stdout"
+      - "file:/var/log/ecommerce/app.log"
+    
+  tracing:
+    enabled: true
+    provider: "jaeger"
+    endpoint: "http://localhost:14268/api/traces"
+    sampleRate: 0.1
+    
+  healthCheck:
+    enabled: true
+    port: 8080
+    path: "/health"
+    checks:
+      - name: "database"
+        type: "postgres"
+        critical: true
+      - name: "cache"
+        type: "redis"
+        critical: false
+      - name: "queue"
+        type: "rabbitmq"
+        critical: true
+
+# Performance Configuration
+performance:
+  workers:
+    orderProcessing: 10
+    paymentProcessing: 5
+    fulfillment: 3
+    notification: 20
+  
+  rateLimit:
+    enabled: true
+    requests: 1000
+    window: "1m"
+    
+  timeout:
+    default: 30s
+    read: 10s
+    write: 10s
+    idle: 60s

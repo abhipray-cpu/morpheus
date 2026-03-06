@@ -1,0 +1,105 @@
+rules:
+  - name: "VIP Customer Premium Processing"
+    description: "Apply VIP benefits: 15% discount + free shipping + priority"
+    condition:
+      field: "customer_type"
+      operator: "equals"
+      value: "VIP"
+    transformations:
+      - type: "apply_discount"
+        config:
+          percent: 15
+          reason: "VIP customer loyalty discount"
+      - type: "set_shipping"
+        config:
+          type: "FREE"
+          priority: "NEXT_DAY"
+      - type: "add_field"
+        config:
+          field: "processing_priority"
+          value: "HIGH"
+
+  - name: "Large Order Benefits"
+    description: "Orders over $100 get free shipping"
+    condition:
+      field: "subtotal"
+      operator: "greater_than"
+      value: 100
+    transformations:
+      - type: "set_shipping"
+        config:
+          type: "FREE"
+          priority: "STANDARD"
+      - type: "add_field"
+        config:
+          field: "free_shipping_applied"
+          value: true
+
+  - name: "Electronics Extended Warranty"
+    description: "Electronics orders get extended warranty offer"
+    condition:
+      field: "category"
+      operator: "equals"
+      value: "electronics"
+    transformations:
+      - type: "add_field"
+        config:
+          field: "warranty"
+          value: "2-year extended warranty available"
+      - type: "add_field"
+        config:
+          field: "insurance_offered"
+          value: true
+
+  - name: "New Customer Welcome"
+    description: "First-time customers get welcome discount"
+    condition:
+      field: "customer_type"
+      operator: "equals"
+      value: "new"
+    transformations:
+      - type: "apply_discount"
+        config:
+          percent: 10
+          reason: "Welcome discount for new customers"
+      - type: "add_field"
+        config:
+          field: "welcome_email_sent"
+          value: true
+
+  - name: "Calculate Order Tax"
+    description: "Add 8% sales tax to all orders"
+    condition:
+      field: "subtotal"
+      operator: "greater_than"
+      value: 0
+    transformations:
+      - type: "calculate_tax"
+        config:
+          rate: 0.08
+      - type: "calculate_total"
+
+testOrders:
+  - order_id: "ORD-001"
+    customer_type: "VIP"
+    customer_name: "Alice Johnson"
+    category: "electronics"
+    subtotal: 1500.00
+    items: ["Gaming Laptop", "Wireless Mouse", "USB-C Cable"]
+    shipping_address: "123 Main St, San Francisco, CA"
+    
+  - order_id: "ORD-002"
+    customer_type: "regular"
+    customer_name: "Bob Smith"
+    category: "books"
+    subtotal: 45.00
+    items: ["Python Programming", "Clean Code"]
+    shipping_address: "456 Oak Ave, Austin, TX"
+    
+  - order_id: "ORD-003"
+    customer_type: "new"
+    customer_name: "Carol White"
+    category: "electronics"
+    subtotal: 250.00
+    items: ["Bluetooth Headphones"]
+    shipping_address: "789 Pine Rd, Seattle, WA"

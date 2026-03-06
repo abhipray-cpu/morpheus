@@ -1,0 +1,216 @@
+# GDPR-Compliant Customer Data Processing Workflow
+
+workflow:
+  name: "GDPR Customer Data Processing"
+  description: "Privacy-compliant workflow for European customer data"
+  regulation: "GDPR"
+  complianceLevel: "strict"
+
+# PII Detection Patterns
+piiPatterns:
+  email:
+    pattern: "[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}"
+    sensitivity: "confidential"
+  phone:
+    pattern: "\\d{3}[-.]?\\d{3}[-.]?\\d{4}"
+    sensitivity: "confidential"
+  ssn:
+    pattern: "\\d{3}-\\d{2}-\\d{4}"
+    sensitivity: "restricted"
+  credit_card:
+    pattern: "\\d{4}[\\s-]?\\d{4}[\\s-]?\\d{4}[\\s-]?\\d{4}"
+    sensitivity: "restricted"
+  address:
+    pattern: "\\d+\\s+[A-Za-z\\s]+,\\s*[A-Za-z\\s]+,\\s*[A-Z]{2}\\s*\\d{5}"
+    sensitivity: "confidential"
+  date_of_birth:
+    pattern: "\\d{4}-\\d{2}-\\d{2}"
+    sensitivity: "confidential"
+  ip_address:
+    pattern: "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}"
+    sensitivity: "internal"
+
+# GDPR-specific rules
+gdprRules:
+  rightToErasure: true
+  rightToAccess: true
+  rightToPortability: true
+  rightToRectification: true
+  dataMinimization: true
+  purposeLimitation: true
+  storageLimit ation: "2 years"
+  consentRequired: true
+
+# Role-based access control
+roles:
+  admin:
+    canSee: ["all"]
+    masking: "none"
+  analyst:
+    canSee: ["email", "phone", "address", "demographics"]
+    masking: "partial"
+  customer_support:
+    canSee: ["email", "phone", "name", "orders"]
+    masking: "partial"
+  data_scientist:
+    canSee: ["demographics", "aggregates"]
+    masking: "full_anonymization"
+  public_api:
+    canSee: ["public_only"]
+    masking: "full"
+
+# Masking strategies by role
+maskingStrategies:
+  admin:
+    email: "none"
+    phone: "none"
+    ssn: "none"
+    credit_card: "partial"  # Even admins see masked cards
+    address: "none"
+  
+  analyst:
+    email: "partial"  # j***@example.com
+    phone: "full"     # ***
+    ssn: "full"       # ***
+    credit_card: "tokenized"  # TOKEN_xxx
+    address: "city_country_only"
+    date_of_birth: "year_only"
+  
+  customer_support:
+    email: "partial"
+    phone: "last4"    # ***-***-4567
+    ssn: "full"
+    credit_card: "last4"  # **** **** **** 9010
+    address: "partial"
+  
+  data_scientist:
+    email: "hashed"
+    phone: "hashed"
+    ssn: "removed"
+    credit_card: "removed"
+    address: "aggregated"  # City-level only
+    date_of_birth: "age_range"  # 25-34, not exact date
+
+# Workflow stages (DAG pattern)
+stages:
+  - name: "ingest_data"
+    description: "Load customer data from sources"
+    operation: "ingest"
+    config:
+      sources: ["crm", "orders", "support_tickets"]
+      batchSize: 100
+    depends_on: []
+
+  - name: "detect_pii"
+    description: "Automatically detect PII fields"
+    operation: "detect_pii"
+    config:
+      patterns: "piiPatterns"
+      confidence_threshold: 0.8
+    depends_on: ["ingest_data"]
+
+  - name: "classify_sensitivity"
+    description: "Classify data sensitivity levels"
+    operation: "classify"
+    config:
+      levels: ["public", "internal", "confidential", "restricted"]
+      rules: "auto"
+    depends_on: ["detect_pii"]
+
+  - name: "check_consent"
+    description: "Verify user consent for processing"
+    operation: "check_consent"
+    config:
+      required: true
+      purposes: ["analytics", "marketing", "support"]
+    depends_on: ["classify_sensitivity"]
+
+  - name: "apply_gdpr_rules"
+    description: "Apply GDPR compliance rules"
+    operation: "apply_rules"
+    config:
+      regulation: "GDPR"
+      rules: "gdprRules"
+    depends_on: ["check_consent"]
+
+  - name: "apply_masking"
+    description: "Mask PII based on user role"
+    operation: "mask"
+    config:
+      role: "{{user_role}}"
+      strategies: "maskingStrategies"
+    depends_on: ["apply_gdpr_rules"]
+
+  - name: "audit_access"
+    description: "Create audit log for compliance"
+    operation: "audit"
+    config:
+      logLevel: "detailed"
+      retention: "7 years"
+      includeFieldAccess: true
+    depends_on: ["apply_masking"]
+
+  - name: "export_data"
+    description: "Export compliant data"
+    operation: "export"
+    config:
+      destination: "analytics_warehouse"
+      format: "parquet"
+      includeAuditTrail: true
+    depends_on: ["audit_access"]
+
+# Test data
+testData:
+  customers:
+    - customer_id: "CUST-001"
+      name: "Alice Johnson"
+      email: "alice.johnson@example.com"
+      phone: "555-123-4567"
+      address: "123 Main St, Apt 4B, San Francisco, CA 94102"
+      date_of_birth: "1985-06-15"
+      ssn: "123-45-6789"
+      ip_address: "192.168.1.100"
+      consent:
+        analytics: true
+        marketing: true
+        third_party: false
+      
+    - customer_id: "CUST-002"
+      name: "Bob Smith"
+      email: "bob.smith@example.com"
+      phone: "555-987-6543"
+      address: "456 Oak Ave, Boston, MA 02101"
+      date_of_birth: "1990-12-03"
+      credit_card: "4532 1234 5678 9010"
+      ip_address: "192.168.1.101"
+      consent:
+        analytics: true
+        marketing: false
+        third_party: false
+      
+    - customer_id: "CUST-003"
+      name: "Carol White"
+      email: "carol.white@example.com"
+      phone: "555-111-2222"
+      address: "789 Pine Rd, Seattle, WA 98101"
+      date_of_birth: "1988-03-21"
+      ip_address: "192.168.1.102"
+      consent:
+        analytics: false
+        marketing: false
+        third_party: false
+
+  expectedMasking:
+    analyst:
+      email: "a***@example.com"
+      phone: "***"
+      ssn: "***"
+      address: "San Francisco, CA"
+      date_of_birth: "1985"  # Year only
+    
+    customer_support:
+      email: "a***@example.com"
+      phone: "***-***-4567"  # Last 4
+      ssn: "***"
+      credit_card: "**** **** **** 9010"  # Last 4
+      address: "123 Main St, San Francisco, CA"  # No apartment

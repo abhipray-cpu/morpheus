@@ -1,0 +1,178 @@
+# Parallel Pipeline Configuration
+# Pattern: Multiple independent branches that merge
+
+pipeline:
+  name: "Parallel E-commerce Analytics Pipeline"
+  description: "Complex DAG with parallel extraction and transformation"
+  errorHandling: "continue"  # Continue with independent stages on error
+  maxParallelism: 5
+
+stages:
+  # Wave 1: Parallel data extraction
+  - name: "extract_orders"
+    description: "Extract order data"
+    operation: "extract"
+    config:
+      source: "orders_db"
+      table: "orders"
+      dateRange: "last_30_days"
+      expectedRecords: 1500
+    depends_on: []
+
+  - name: "extract_customers"
+    description: "Extract customer data"
+    operation: "extract"
+    config:
+      source: "customers_db"
+      table: "customers"
+      includeInactive: false
+      expectedRecords: 850
+    depends_on: []
+
+  - name: "extract_products"
+    description: "Extract product catalog"
+    operation: "extract"
+    config:
+      source: "products_db"
+      table: "products"
+      includeDeleted: false
+      expectedRecords: 320
+    depends_on: []
+
+  # Wave 2: Parallel data transformation
+  - name: "transform_orders"
+    description: "Clean and enrich order data"
+    operation: "transform"
+    config:
+      operations:
+        - type: "remove_duplicates"
+        - type: "calculate_totals"
+        - type: "add_customer_segment"
+        - type: "add_product_category"
+    depends_on: ["extract_orders"]
+
+  - name: "transform_customers"
+    description: "Clean and segment customer data"
+    operation: "transform"
+    config:
+      operations:
+        - type: "standardize_addresses"
+        - type: "calculate_lifetime_value"
+        - type: "assign_segments"
+        - type: "mask_pii"
+    depends_on: ["extract_customers"]
+
+  - name: "transform_products"
+    description: "Enrich product data"
+    operation: "transform"
+    config:
+      operations:
+        - type: "normalize_names"
+        - type: "calculate_margins"
+        - type: "update_inventory_status"
+    depends_on: ["extract_products"]
+
+  # Wave 3: Merge transformed data
+  - name: "merge_data"
+    description: "Merge all transformed datasets"
+    operation: "merge"
+    config:
+      strategy: "inner_join"
+      joinKeys:
+        orders_customers: "customer_id"
+        orders_products: "product_id"
+      outputFields: "all"
+    depends_on: ["transform_orders", "transform_customers", "transform_products"]
+
+  # Wave 4: Load to warehouse
+  - name: "load_warehouse"
+    description: "Load merged data to warehouse"
+    operation: "load"
+    config:
+      destination: "snowflake"
+      database: "analytics"
+      schema: "ecommerce"
+      table: "fact_orders"
+      mode: "append"
+    depends_on: ["merge_data"]
+
+  # Wave 5: Parallel post-processing
+  - name: "update_search_index"
+    description: "Update Elasticsearch index"
+    operation: "index"
+    config:
+      destination: "elasticsearch"
+      index: "products"
+      action: "upsert"
+    depends_on: ["load_warehouse"]
+
+  - name: "update_cache"
+    description: "Update Redis cache"
+    operation: "cache"
+    config:
+      destination: "redis"
+      keyPattern: "order:*"
+      ttl: "3600s"
+    depends_on: ["load_warehouse"]
+
+  - name: "notify"
+    description: "Send completion notification"
+    operation: "notify"
+    config:
+      channel: "slack"
+      webhook: "https://hooks.slack.com/services/..."
+      message: "Pipeline completed: {{recordCount}} records processed"
+    depends_on: ["update_search_index", "update_cache"]
+
+# Test data for simulation
+testData:
+  extract_orders:
+    recordCount: 1500
+    processingTime: "1.2s"
+
+  extract_customers:
+    recordCount: 850
+    processingTime: "0.8s"
+
+  extract_products:
+    recordCount: 320
+    processingTime: "0.5s"
+
+  transform_orders:
+    recordCount: 1500
+    processingTime: "2.1s"
+    operations: 4
+
+  transform_customers:
+    recordCount: 850
+    processingTime: "1.5s"
+    operations: 4
+
+  transform_products:
+    recordCount: 320
+    processingTime: "1.0s"
+    operations: 3
+
+  merge_data:
+    recordCount: 2670
+    processingTime: "0.8s"
+    joinType: "inner"
+
+  load_warehouse:
+    recordCount: 2670
+    processingTime: "1.5s"
+    rowsInserted: 2670
+
+  update_search_index:
+    recordCount: 320
+    processingTime: "0.6s"
+    documentsIndexed: 320
+
+  update_cache:
+    recordCount: 1500
+    processingTime: "0.4s"
+    keysCached: 1500
+
+  notify:
+    processingTime: "0.2s"
+    notificationSent: true

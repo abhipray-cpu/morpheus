@@ -1,0 +1,46 @@
+application:
+  name: "E-Commerce Local Development"
+  version: "1.0.0"
+  environment: "local"
+
+# Simplified config for local development with Docker services
+
+circuitBreaker:
+  enabled: true
+  maxFailures: 3
+  timeout: 10s
+  resetTimeout: 30s
+
+retry:
+  enabled: true
+  maxAttempts: 2
+  initialDelay: 50ms
+
+cache:
+  type: "redis"
+  redis:
+    host: "localhost"
+    port: 6379
+    db: 0
+
+database:
+  type: "postgres"
+  host: "localhost"
+  port: 5432
+  database: "ecommerce"
+  user: "postgres"
+  password: "postgres"
+  sslMode: "disable"
+
+queue:
+  type: "rabbitmq"
+  rabbitmq:
+    host: "localhost"
+    port: 5672
+    user: "guest"
+    password: "guest"
+
+observability:
+  logging:
+    level: "debug"
+    format: "text"

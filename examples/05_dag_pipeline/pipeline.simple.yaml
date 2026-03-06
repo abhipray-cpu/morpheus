@@ -1,0 +1,72 @@
+# Simple Linear Pipeline Configuration
+# Pattern: A → B → C → D (no parallelism)
+
+pipeline:
+  name: "Simple Analytics Pipeline"
+  description: "Basic linear data processing pipeline"
+  errorHandling: "fail_fast"  # Stop on first error
+
+stages:
+  - name: "extract_data"
+    description: "Extract data from source database"
+    operation: "extract"
+    config:
+      source: "postgresql"
+      query: "SELECT * FROM orders WHERE date >= '2026-01-01'"
+      expectedRecords: 1000
+    depends_on: []
+
+  - name: "transform_data"
+    description: "Clean and enrich data"
+    operation: "transform"
+    config:
+      operations:
+        - type: "remove_duplicates"
+        - type: "fill_missing_values"
+        - type: "calculate_metrics"
+      expectedRecords: 950
+    depends_on: ["extract_data"]
+
+  - name: "load_data"
+    description: "Load data to warehouse"
+    operation: "load"
+    config:
+      destination: "data_warehouse"
+      table: "analytics.orders"
+      mode: "append"
+    depends_on: ["transform_data"]
+
+  - name: "notify"
+    description: "Send completion notification"
+    operation: "notify"
+    config:
+      channel: "slack"
+      message: "Pipeline completed successfully"
+    depends_on: ["load_data"]
+
+# Test data for simulation
+testData:
+  extract_data:
+    recordCount: 1000
+    processingTime: "1.5s"
+    data:
+      - order_id: "ORD-001"
+        amount: 150.00
+        status: "completed"
+      - order_id: "ORD-002"
+        amount: 75.50
+        status: "pending"
+
+  transform_data:
+    recordCount: 950
+    processingTime: "2.0s"
+    metricsCalculated: ["revenue", "avg_order_value", "completion_rate"]
+
+  load_data:
+    recordCount: 950
+    processingTime: "1.2s"
+    rowsInserted: 950
+
+  notify:
+    processingTime: "0.1s"
+    notificationSent: true

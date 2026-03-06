@@ -1,0 +1,11 @@
+transformers:
+  - type: "lowercase"
+    description: "Convert text to lowercase"
+
+testData:
+  - input:
+      text: "Hello World"
+      name: "John Doe"
+    expected:
+      text: "hello world"
+      name: "john doe"

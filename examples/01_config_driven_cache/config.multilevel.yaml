@@ -1,0 +1,21 @@
+cache:
+  type: "multilevel"
+  multilevel:
+    # L1 Cache: Fast in-memory cache
+    l1:
+      type: "memory"
+      maxSize: 500
+      ttl: "2m"
+    
+    # L2 Cache: Persistent Redis cache
+    l2:
+      type: "redis"
+      address: "localhost:6379"
+      password: ""
+      db: 0
+      ttl: "30m"
+      poolSize: 10
+
+logging:
+  level: "info"
+  format: "text"

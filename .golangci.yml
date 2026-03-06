@@ -1,0 +1,46 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: false
+
+linters:
+  enable:
+    - errcheck
+    - staticcheck
+    - unused
+    - ineffassign
+    - govet
+
+  settings:
+    errcheck:
+      check-type-assertions: true
+      check-blank: false
+
+  exclusions:
+    rules:
+      - path: "pkg/adapter"
+        linters:
+          - errcheck
+          - staticcheck
+          - unused
+
+      - path: "pkg/domain"
+        linters:
+          - errcheck
+
+      - path: "registry.go"
+        linters:
+          - errcheck
+
+      - path: "examples/"
+        linters:
+          - errcheck
+
+      - path: "test/"
+        linters:
+          - errcheck
+
+output:
+  formats:
+    colored-line-number: {}

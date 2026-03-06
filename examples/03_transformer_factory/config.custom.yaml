@@ -1,0 +1,32 @@
+transformers:
+  - type: "trim"
+    description: "Clean whitespace"
+  
+  - type: "email_mask"
+    description: "Mask email addresses for privacy"
+    config:
+      fields: ["email", "contact"]
+  
+  - type: "phone_mask"
+    description: "Mask phone numbers"
+    config:
+      fields: ["phone"]
+
+testData:
+  - input:
+      name: "Alice Johnson"
+      email: "alice.johnson@example.com"
+      phone: "555-123-4567"
+      address: "123 Main St"
+    expected:
+      name: "Alice Johnson"
+      email: "a***@example.com"
+      phone: "***-***-4567"
+      address: "123 Main St"
+  
+  - input:
+      email: "bob@test.com"
+      phone: "555-999-8888"
+    expected:
+      email: "b***@test.com"
+      phone: "***-***-8888"

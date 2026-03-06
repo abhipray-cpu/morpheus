@@ -1,0 +1,87 @@
+rules:
+  - name: "Normalize Product Names"
+    description: "Trim whitespace and capitalize product names"
+    condition:
+      field: "name"
+      operator: "not_equals"
+      value: ""
+    transformations:
+      - type: "trim_string"
+        config:
+          field: "name"
+      - type: "capitalize"
+        config:
+          field: "name"
+
+  - name: "Electronics Tax Calculation"
+    description: "Add 8% tax to electronics"
+    condition:
+      field: "category"
+      operator: "equals"
+      value: "electronics"
+    transformations:
+      - type: "calculate_tax"
+        config:
+          rate: 0.08
+      - type: "add_field"
+        config:
+          field: "taxable"
+          value: true
+
+  - name: "Premium Product Classification"
+    description: "Products over $1000 are premium"
+    condition:
+      field: "price"
+      operator: "greater_than"
+      value: 1000
+    transformations:
+      - type: "add_field"
+        config:
+          field: "premium"
+          value: true
+      - type: "add_field"
+        config:
+          field: "featured"
+          value: true
+      - type: "add_field"
+        config:
+          field: "white_glove_delivery"
+          value: true
+
+  - name: "Low Stock Alert"
+    description: "Flag products with low inventory"
+    condition:
+      field: "stock"
+      operator: "less_than"
+      value: 10
+    transformations:
+      - type: "add_field"
+        config:
+          field: "low_stock_alert"
+          value: true
+      - type: "add_field"
+        config:
+          field: "reorder_needed"
+          value: true
+
+testProducts:
+  - product_id: "PROD-001"
+    name: "  Gaming Laptop  "
+    category: "electronics"
+    price: 1500
+    stock: 25
+    weight: "5.5 lbs"
+
+  - product_id: "PROD-002"
+    name: "Python Programming Book"
+    category: "books"
+    price: 39.99
+    stock: 5
+    weight: "1.2 lbs"
+
+  - product_id: "PROD-003"
+    name: "  Wireless Mouse  "
+    category: "electronics"
+    price: 29.99
+    stock: 100
+    weight: "0.3 lbs"

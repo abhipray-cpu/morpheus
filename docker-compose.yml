@@ -1,0 +1,27 @@
+# Docker Compose for Morpheus test infrastructure
+#
+# Usage:
+#   docker-compose up -d          # Start all services
+#   docker-compose down           # Stop and remove all
+#   docker-compose down -v        # Stop, remove, and delete volumes
+#
+# After starting:
+#   go test ./... -count=1 -timeout 120s  # Run all tests including Redis
+#
+# If Redis is already running on localhost:6379 (e.g. via Lima/Colima),
+# you can skip docker-compose and run tests directly.
+
+services:
+  # Standalone Redis for tests
+  # Map to port 6380 to avoid conflict if Redis is already on 6379
+  redis:
+    image: redis:7-alpine
+    container_name: morpheus-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    command: redis-server --appendonly yes --maxmemory 64mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5

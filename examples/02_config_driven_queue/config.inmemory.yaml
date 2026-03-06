@@ -1,0 +1,14 @@
+queue:
+  type: "inmemory"
+  inmemory:
+    capacity: 1000
+    workers: 3
+    timeout: "30s"
+
+logging:
+  level: "info"
+  format: "text"
+
+processing:
+  batchSize: 5
+  retryAttempts: 3

@@ -1,0 +1,121 @@
+# Diamond Pattern Pipeline Configuration
+# Pattern: One stage splits into multiple parallel stages that merge back
+
+pipeline:
+  name: "Diamond Pattern Pipeline"
+  description: "Classic diamond pattern - common in data processing"
+  errorHandling: "fail_fast"
+  maxParallelism: 4
+
+stages:
+  # Top of diamond: Extract
+  - name: "extract_raw_data"
+    description: "Extract raw transaction data"
+    operation: "extract"
+    config:
+      source: "transactions_db"
+      table: "transactions"
+      dateRange: "today"
+      expectedRecords: 5000
+    depends_on: []
+
+  # Left path: Revenue analysis
+  - name: "analyze_revenue"
+    description: "Calculate revenue metrics"
+    operation: "transform"
+    config:
+      operations:
+        - type: "group_by_product"
+        - type: "sum_revenue"
+        - type: "calculate_growth"
+    depends_on: ["extract_raw_data"]
+
+  # Right path: Customer analysis
+  - name: "analyze_customers"
+    description: "Calculate customer metrics"
+    operation: "transform"
+    config:
+      operations:
+        - type: "group_by_customer"
+        - type: "calculate_churn"
+        - type: "identify_high_value"
+    depends_on: ["extract_raw_data"]
+
+  # Middle path: Inventory analysis
+  - name: "analyze_inventory"
+    description: "Calculate inventory metrics"
+    operation: "transform"
+    config:
+      operations:
+        - type: "group_by_product"
+        - type: "calculate_turnover"
+        - type: "identify_slow_movers"
+    depends_on: ["extract_raw_data"]
+
+  # Bottom of diamond: Merge all analyses
+  - name: "merge_insights"
+    description: "Combine all analytical insights"
+    operation: "merge"
+    config:
+      strategy: "full_outer_join"
+      joinKeys:
+        revenue_customers: "customer_id"
+        revenue_inventory: "product_id"
+      outputFormat: "consolidated_report"
+    depends_on: ["analyze_revenue", "analyze_customers", "analyze_inventory"]
+
+  # Final load
+  - name: "load_dashboard"
+    description: "Load insights to dashboard"
+    operation: "load"
+    config:
+      destination: "dashboard_db"
+      table: "daily_insights"
+      mode: "replace"
+    depends_on: ["merge_insights"]
+
+  # Notification
+  - name: "notify_stakeholders"
+    description: "Notify stakeholders of new insights"
+    operation: "notify"
+    config:
+      channel: "email"
+      recipients: ["analytics@company.com", "executives@company.com"]
+      subject: "Daily Analytics Report Ready"
+    depends_on: ["load_dashboard"]
+
+# Test data for simulation
+testData:
+  extract_raw_data:
+    recordCount: 5000
+    processingTime: "2.0s"
+    dataTypes: ["transactions", "refunds", "adjustments"]
+
+  analyze_revenue:
+    recordCount: 320
+    processingTime: "1.5s"
+    metricsCalculated: ["total_revenue", "revenue_growth", "top_products"]
+
+  analyze_customers:
+    recordCount: 850
+    processingTime: "1.8s"
+    metricsCalculated: ["churn_rate", "high_value_customers", "segments"]
+
+  analyze_inventory:
+    recordCount: 320
+    processingTime: "1.2s"
+    metricsCalculated: ["turnover_rate", "slow_movers", "out_of_stock"]
+
+  merge_insights:
+    recordCount: 1490
+    processingTime: "0.7s"
+    insightsGenerated: ["revenue", "customer", "inventory"]
+
+  load_dashboard:
+    recordCount: 1490
+    processingTime: "0.9s"
+    dashboardsUpdated: 3
+
+  notify_stakeholders:
+    processingTime: "0.3s"
+    emailsSent: 2

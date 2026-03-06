@@ -1,0 +1,13 @@
+cache:
+  type: "redis"
+  redis:
+    address: "localhost:6379"
+    password: ""
+    db: 0
+    ttl: "10m"
+    poolSize: 10
+    minIdleConns: 5
+
+logging:
+  level: "info"
+  format: "text"
