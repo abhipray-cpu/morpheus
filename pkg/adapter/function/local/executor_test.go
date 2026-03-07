@@ -294,6 +294,8 @@ func TestGetMetrics_Success(t *testing.T) {
 	executor.Start(context.Background())
 
 	handler := func(ctx context.Context, input any) (any, error) {
+		// Small sleep ensures measurable latency on all platforms (incl. Windows low-resolution clock)
+		time.Sleep(time.Millisecond)
 		return "result", nil
 	}
 

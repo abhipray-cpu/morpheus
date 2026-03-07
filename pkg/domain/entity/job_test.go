@@ -257,12 +257,14 @@ func TestJob_StateTransition_FullLifecycle(t *testing.T) {
 	assert.Equal(t, valueobject.StatusPending, job.Status())
 	createdAt := job.CreatedAt()
 
-	// Processing
+	// Processing — sleep to ensure time advances on low-resolution clocks (e.g. Windows)
+	time.Sleep(time.Millisecond)
 	job.MarkProcessing()
 	assert.Equal(t, valueobject.StatusProcessing, job.Status())
 	assert.Greater(t, job.StartedAt(), createdAt)
 
 	// Success
+	time.Sleep(time.Millisecond)
 	job.MarkComplete(nil)
 	assert.Equal(t, valueobject.StatusSuccess, job.Status())
 	assert.Greater(t, job.CompletedAt(), job.StartedAt())

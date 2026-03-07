@@ -4,6 +4,7 @@ package error
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -321,9 +322,9 @@ func TestDLQ_GetRetryable(t *testing.T) {
 		dlq := setupTestDLQ(t)
 		ctx := context.Background()
 
-		// Add 5 jobs
+		// Add 5 jobs — use safe alphanumeric IDs (avoid | and other chars invalid on Windows)
 		for i := 0; i < 5; i++ {
-			job := entity.NewJob(string(rune('x'+i)), entity.PriorityMedium, "data")
+			job := entity.NewJob(fmt.Sprintf("retryable-limit-%d", i), entity.PriorityMedium, "data")
 			err := dlq.Add(ctx, job, errors.New("failed"))
 			require.NoError(t, err)
 		}
