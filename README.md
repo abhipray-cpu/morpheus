@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="icon.png" alt="Morpheus logo" width="120" />
+
 # Morpheus
 
 **A data transformation library for Go**
