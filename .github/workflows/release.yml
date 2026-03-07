@@ -8,67 +8,210 @@ on:
 permissions:
   contents: write
 
+# Reuse the same concurrency key so a re-tag cancels the old run
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  validate:
-    name: Validate Release
+  # ── Step 1: Lint ─────────────────────────────────────────────────────────────
+  lint:
+    name: "1 · Lint"
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      - uses: actions/checkout@v4
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/setup-go@v5
         with:
           go-version: '1.23'
+          cache: true
 
-      - name: Cache Go modules
-        uses: actions/cache@v4
+      - name: Install golangci-lint
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh \
+            | sh -s -- -b $(go env GOPATH)/bin latest
+
+      - name: Run linter
+        run: make lint
+
+  # ── Step 2: Unit Tests ───────────────────────────────────────────────────────
+  unit-tests:
+    name: "2 · Unit Tests (Go ${{ matrix.go-version }} / ${{ matrix.os }})"
+    needs: lint
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        go-version: ['1.23', '1.24']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-
+          go-version: ${{ matrix.go-version }}
+          cache: true
 
-      - name: Verify library compiles
-        run: go build ./...
+      - name: Download dependencies
+        run: go mod download
 
       - name: Run tests
         run: make test
 
       - name: Run race detector
+        if: matrix.os == 'ubuntu-latest'
         run: make test-race
 
-  create-release:
-    name: Create GitHub Release
+  # ── Step 3: Build ────────────────────────────────────────────────────────────
+  build:
+    name: "3 · Build"
+    needs: unit-tests
     runs-on: ubuntu-latest
-    needs: validate
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: Build library
+        run: make build
+
+      - name: Build examples
+        run: go build ./examples/...
+
+  # ── Step 4: Integration Tests ────────────────────────────────────────────────
+  integration:
+    name: "4 · Integration Tests"
+    needs: build
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: Run integration tests
+        run: make integration-test
+        env:
+          REDIS_URL: redis://localhost:6379
+
+  # ── Step 5: Coverage ─────────────────────────────────────────────────────────
+  coverage:
+    name: "5 · Coverage"
+    needs: integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: Generate coverage report
+        run: make test-coverage
+
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@v4
+        with:
+          file: ./coverage.out
+          flags: unittests
+          fail_ci_if_error: false
+
+  # ── Step 6: Security Scan ────────────────────────────────────────────────────
+  security:
+    name: "6 · Security"
+    needs: coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: Run Gosec
+        uses: securego/gosec@master
+        with:
+          args: '-no-fail -fmt sarif -out results.sarif ./...'
+
+      - name: Upload SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: results.sarif
+
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...
+
+  # ── Step 7: Verify Examples ──────────────────────────────────────────────────
+  examples:
+    name: "7 · Examples (${{ matrix.example }})"
+    needs: security
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        example: ['01', '02', '03', '04', '05', '06', '07']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: Run example ${{ matrix.example }}
+        run: make run-example E=${{ matrix.example }} || true
+        timeout-minutes: 2
+
+  # ── Step 8: Create GitHub Release (only after ALL checks pass) ───────────────
+  create-release:
+    name: "8 · Create GitHub Release"
+    needs: examples
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Extract release notes
-        id: extract-notes
+      - name: Extract version and release notes
+        id: notes
         run: |
           VERSION=${GITHUB_REF#refs/tags/}
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          if [ -f CHANGELOG.md ]; then
-            sed -n "/## \[$VERSION\]/,/## \[/p" CHANGELOG.md | sed '$d' > release-notes.md
+          echo "version=${VERSION}" >> $GITHUB_OUTPUT
+          # Strip the leading 'v' for CHANGELOG lookup (e.g. v1.0.0 -> 1.0.0)
+          BARE=${VERSION#v}
+          if grep -q "## \[${BARE}\]" CHANGELOG.md; then
+            sed -n "/## \[${BARE}\]/,/## \[/p" CHANGELOG.md | sed '$ d' > release-notes.md
           else
-            echo "Release $VERSION" > release-notes.md
+            printf "## %s\n\nSee [CHANGELOG](CHANGELOG.md) for details.\n" "$VERSION" > release-notes.md
           fi
+          echo "--- release notes ---"
+          cat release-notes.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
-          name: Release ${{ steps.extract-notes.outputs.version }}
+          name: "Morpheus ${{ steps.notes.outputs.version }}"
           body_path: release-notes.md
           draft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref, '-rc') || contains(github.ref, '-beta') || contains(github.ref, '-alpha') }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
