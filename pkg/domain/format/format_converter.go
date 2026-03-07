@@ -299,7 +299,7 @@ func (fc *FormatConverter) intermediateToXML(intermediate map[string]any) (any, 
 	root.WriteString("<root>\n")
 
 	for k, v := range intermediate {
-		root.WriteString(fmt.Sprintf("  <%s>%v</%s>\n", k, v, k))
+		fmt.Fprintf(&root, "  <%s>%v</%s>\n", k, v, k)
 	}
 
 	root.WriteString("</root>")
