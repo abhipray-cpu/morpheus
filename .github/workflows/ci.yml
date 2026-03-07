@@ -12,7 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ── Step 1: Lint ─────────────────────────────────────────────────────────────
+  # ── 1: Lint ──────────────────────────────────────────────────────────────────
+  # No dependencies — starts immediately.
   lint:
     name: "1 · Lint"
     runs-on: ubuntu-latest
@@ -21,7 +22,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Install golangci-lint
@@ -32,7 +33,8 @@ jobs:
       - name: Run linter
         run: make lint
 
-  # ── Step 2: Unit Tests (matrix: Go 1.23 + 1.24, Ubuntu/macOS/Windows) ────────
+  # ── 2: Unit Tests ────────────────────────────────────────────────────────────
+  # Depends on: lint (no point testing unlintable code).
   unit-tests:
     name: "2 · Unit Tests (Go ${{ matrix.go-version }} / ${{ matrix.os }})"
     needs: lint
@@ -41,7 +43,7 @@ jobs:
       fail-fast: true
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        go-version: ['1.23', '1.24']
+        go-version: ['1.24', '1.25']
     steps:
       - uses: actions/checkout@v4
 
@@ -60,7 +62,8 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: make test-race
 
-  # ── Step 3: Build ─────────────────────────────────────────────────────────────
+  # ── 3: Build ─────────────────────────────────────────────────────────────────
+  # Depends on: unit-tests (all matrix cells must be green).
   build:
     name: "3 · Build"
     needs: unit-tests
@@ -70,7 +73,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Build library
@@ -79,7 +82,10 @@ jobs:
       - name: Build examples
         run: go build ./examples/...
 
-  # ── Step 4: Integration Tests ─────────────────────────────────────────────────
+  # ══ Jobs 4-8 all depend only on build and run IN PARALLEL ════════════════════
+
+  # ── 4: Integration Tests ─────────────────────────────────────────────────────
+  # Needs Redis service — isolated from the other parallel jobs.
   integration:
     name: "4 · Integration Tests"
     needs: build
@@ -99,7 +105,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Run integration tests
@@ -107,17 +113,18 @@ jobs:
         env:
           REDIS_URL: redis://localhost:6379
 
-  # ── Step 5: Coverage ──────────────────────────────────────────────────────────
+  # ── 5: Coverage ──────────────────────────────────────────────────────────────
+  # Pure unit-test coverage — independent of integration/security/vulns/examples.
   coverage:
     name: "5 · Coverage"
-    needs: integration
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Generate coverage report
@@ -130,10 +137,11 @@ jobs:
           flags: unittests
           fail_ci_if_error: false
 
-  # ── Step 6: Security Scan ─────────────────────────────────────────────────────
+  # ── 6: Security (Gosec + SARIF) ──────────────────────────────────────────────
+  # Static analysis — independent of integration/coverage/vulns/examples.
   security:
-    name: "6 · Security"
-    needs: coverage
+    name: "6 · Security (Gosec)"
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       security-events: write
@@ -144,7 +152,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Run Gosec
@@ -157,15 +165,30 @@ jobs:
         with:
           sarif_file: results.sarif
 
+  # ── 7: Vulnerability Check (govulncheck) ─────────────────────────────────────
+  # Separate from Gosec — independent of coverage/security/integration/examples.
+  govulncheck:
+    name: "7 · Vulnerability Check"
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: true
+
       - name: Run govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
 
-  # ── Step 7: Verify Examples ───────────────────────────────────────────────────
+  # ── 8: Examples ──────────────────────────────────────────────────────────────
+  # Smoke-test examples — independent of integration/coverage/security/vulns.
   examples:
-    name: "7 · Examples (${{ matrix.example }})"
-    needs: security
+    name: "8 · Examples (${{ matrix.example }})"
+    needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -176,7 +199,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Run example ${{ matrix.example }}

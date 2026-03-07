@@ -8,13 +8,13 @@ on:
 permissions:
   contents: write
 
-# Reuse the same concurrency key so a re-tag cancels the old run
+# Re-tag cancels the old run
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # ── Step 1: Lint ─────────────────────────────────────────────────────────────
+  # ── 1: Lint ──────────────────────────────────────────────────────────────────
   lint:
     name: "1 · Lint"
     runs-on: ubuntu-latest
@@ -23,7 +23,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Install golangci-lint
@@ -34,7 +34,8 @@ jobs:
       - name: Run linter
         run: make lint
 
-  # ── Step 2: Unit Tests ───────────────────────────────────────────────────────
+  # ── 2: Unit Tests ────────────────────────────────────────────────────────────
+  # Depends on: lint
   unit-tests:
     name: "2 · Unit Tests (Go ${{ matrix.go-version }} / ${{ matrix.os }})"
     needs: lint
@@ -43,7 +44,7 @@ jobs:
       fail-fast: true
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        go-version: ['1.23', '1.24']
+        go-version: ['1.24', '1.25']
     steps:
       - uses: actions/checkout@v4
 
@@ -62,7 +63,8 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: make test-race
 
-  # ── Step 3: Build ────────────────────────────────────────────────────────────
+  # ── 3: Build ─────────────────────────────────────────────────────────────────
+  # Depends on: unit-tests
   build:
     name: "3 · Build"
     needs: unit-tests
@@ -72,7 +74,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Build library
@@ -81,7 +83,9 @@ jobs:
       - name: Build examples
         run: go build ./examples/...
 
-  # ── Step 4: Integration Tests ────────────────────────────────────────────────
+  # ══ Jobs 4-8 fan out from build and run IN PARALLEL ══════════════════════════
+
+  # ── 4: Integration Tests ─────────────────────────────────────────────────────
   integration:
     name: "4 · Integration Tests"
     needs: build
@@ -101,7 +105,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Run integration tests
@@ -109,17 +113,17 @@ jobs:
         env:
           REDIS_URL: redis://localhost:6379
 
-  # ── Step 5: Coverage ─────────────────────────────────────────────────────────
+  # ── 5: Coverage ──────────────────────────────────────────────────────────────
   coverage:
     name: "5 · Coverage"
-    needs: integration
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Generate coverage report
@@ -132,10 +136,10 @@ jobs:
           flags: unittests
           fail_ci_if_error: false
 
-  # ── Step 6: Security Scan ────────────────────────────────────────────────────
+  # ── 6: Security (Gosec + SARIF) ──────────────────────────────────────────────
   security:
-    name: "6 · Security"
-    needs: coverage
+    name: "6 · Security (Gosec)"
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       security-events: write
@@ -146,7 +150,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Run Gosec
@@ -159,15 +163,28 @@ jobs:
         with:
           sarif_file: results.sarif
 
+  # ── 7: Vulnerability Check (govulncheck) ─────────────────────────────────────
+  govulncheck:
+    name: "7 · Vulnerability Check"
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: true
+
       - name: Run govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@latest
           govulncheck ./...
 
-  # ── Step 7: Verify Examples ──────────────────────────────────────────────────
+  # ── 8: Examples ──────────────────────────────────────────────────────────────
   examples:
-    name: "7 · Examples (${{ matrix.example }})"
-    needs: security
+    name: "8 · Examples (${{ matrix.example }})"
+    needs: build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -178,17 +195,17 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.24'
           cache: true
 
       - name: Run example ${{ matrix.example }}
         run: make run-example E=${{ matrix.example }} || true
         timeout-minutes: 2
 
-  # ── Step 8: Create GitHub Release (only after ALL checks pass) ───────────────
+  # ── 9: Create GitHub Release — gated on ALL parallel jobs ────────────────────
   create-release:
-    name: "8 · Create GitHub Release"
-    needs: examples
+    name: "9 · Create GitHub Release"
+    needs: [integration, coverage, security, govulncheck, examples]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -200,14 +217,12 @@ jobs:
         run: |
           VERSION=${GITHUB_REF#refs/tags/}
           echo "version=${VERSION}" >> $GITHUB_OUTPUT
-          # Strip the leading 'v' for CHANGELOG lookup (e.g. v1.0.0 -> 1.0.0)
           BARE=${VERSION#v}
           if grep -q "## \[${BARE}\]" CHANGELOG.md; then
             sed -n "/## \[${BARE}\]/,/## \[/p" CHANGELOG.md | sed '$ d' > release-notes.md
           else
             printf "## %s\n\nSee [CHANGELOG](CHANGELOG.md) for details.\n" "$VERSION" > release-notes.md
           fi
-          echo "--- release notes ---"
           cat release-notes.md
 
       - name: Create GitHub Release
